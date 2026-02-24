@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { PrismaService } from '../prisma.service.js';
 import { CommentDTO } from './dto/comment.dto.js';
 import { CurrentUser } from '../auth/types/CurrentUser.js';
+import { roles_name } from '../../generated/prisma/enums.js';
 
 @Injectable()
 export class CommentsService {
@@ -36,6 +37,16 @@ export class CommentsService {
                 ...commentDTO,
                 user_id: currentUser.sub,
                 ticket_id: id
+            },
+            include: {
+                users: {
+                    select: {
+                        name: true,
+                        email: true,
+                        roles: true,
+                        created_at: true
+                    }
+                }
             }
         })
         return newComment;
@@ -48,6 +59,39 @@ export class CommentsService {
 
         if (!comment) throw new NotFoundException();
 
-        if (comment.user_id !== currentUser.sub) throw new ForbiddenException();
+        if (comment.user_id !== currentUser.sub || currentUser.role !== roles_name.MANAGER)
+            throw new ForbiddenException();
+
+        const updatedComment = await this.prisma.ticket_comments.update({
+            where: { id },
+            data: commentDTO,
+            include: {
+                users: {
+                    select: {
+                        name: true,
+                        email: true,
+                        roles: true,
+                        created_at: true
+                    }
+                }
+            }
+        })
+        return updatedComment;
+    }
+
+    async deleteComment(id: number, currentUser: CurrentUser) {
+        const comment = await this.prisma.ticket_comments.findFirst({
+            where: { id }
+        })
+
+        if (!comment) throw new NotFoundException();
+
+        if (comment.user_id !== currentUser.sub || currentUser.role !== roles_name.MANAGER)
+            throw new ForbiddenException();
+
+        await this.prisma.ticket_comments.delete({
+            where: { id }
+        })
+        return;
     }
 }
